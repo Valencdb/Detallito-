@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Flor — línea por línea, punto por punto</title>
+  <style>
+    :root{background:#0b0b0b}
+    html,body{height:100%;margin:0;background:#0b0b0b;display:flex;align-items:center;justify-content:center;flex-direction:column}
+    svg{width:90vmin;height:90vmin;overflow:visible}
+    .petal{fill:none;stroke:#d99a2a;stroke-width:1.6;opacity:0.95}
+    .petal-fill{fill:#f0b23a;opacity:0.12}
+    .center-dot{stroke:#6b3f22;stroke-width:0.6}
+    button{margin-top:20px;padding:10px 20px;border:none;border-radius:8px;background:#d99a2a;color:#fff;font-size:16px;cursor:pointer}
+    button:hover{background:#f0b23a;color:#000}
+  </style>
+</head>
+<body>
+
+<svg id="svgRoot" viewBox="-250 -250 500 500" xmlns="http://www.w3.org/2000/svg" aria-label="Flor generada por código">
+  <g id="petals"></g>
+  <g id="center"></g>
+</svg>
+
+<button id="playBtn">▶ Play</button>
+
+<script>
+/* --- Tu mismo código de animación --- */
+const PETAL_COUNT = 16;
+const PETAL_INNER = 40;
+const PETAL_OUTER = 160;
+const PETAL_WIDTH = 30;
+const PETAL_STEPS = 48;
+const CENTER_DOTS = 120;
+const CENTER_SCALE = 8;
+
+const svg = document.getElementById('svgRoot');
+const petalsGroup = document.getElementById('petals');
+const centerGroup = document.getElementById('center');
+
+function polar(r, thetaDeg){
+  const th = thetaDeg * Math.PI / 180;
+  return {x: r * Math.cos(th), y: r * Math.sin(th)};
+}
+
+function makePetalPath(index, total){
+  const angle = (360 / total) * index;
+  const pts = [];
+  for(let i=0;i<=PETAL_STEPS;i++){
+    const t = i / PETAL_STEPS;
+    const radius = PETAL_INNER + (Math.sin(Math.PI * t) * PETAL_OUTER);
+    const lateral = Math.sin(Math.PI * t) * PETAL_WIDTH * (1 - t*0.5);
+    const p = polar(radius, angle + lateral);
+    pts.push([p.x, p.y]);
+  }
+  for(let i=PETAL_STEPS;i>=0;i--){
+    const t = i / PETAL_STEPS;
+    const radius = PETAL_INNER + (Math.sin(Math.PI * t) * PETAL_OUTER);
+    const lateral = -Math.sin(Math.PI * t) * PETAL_WIDTH * (1 - t*0.5);
+    const p = polar(radius, angle + lateral);
+    pts.push([p.x, p.y]);
+  }
+
+  function catmullRom2bezier(points){
+    const d = [];
+    for(let i=0;i<points.length-1;i++){
+      const p0 = points[i-1] || points[i];
+      const p1 = points[i];
+      const p2 = points[i+1];
+      const p3 = points[i+2] || p2;
+      const bp1x = p1[0] + (p2[0]-p0[0])/6;
+      const bp1y = p1[1] + (p2[1]-p0[1])/6;
+      const bp2x = p2[0] - (p3[0]-p1[0])/6;
+      const bp2y = p2[1] - (p3[1]-p1[1])/6;
+      d.push([bp1x,bp1y,bp2x,bp2y,p2[0],p2[1]]);
+    }
+    return d;
+  }
+
+  const beziers = catmullRom2bezier(pts);
+  let d = `M ${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+  for(const b of beziers){
+    d += ` C ${b[0].toFixed(2)} ${b[1].toFixed(2)}, ${b[2].toFixed(2)} ${b[3].toFixed(2)}, ${b[4].toFixed(2)} ${b[5].toFixed(2)}`;
+  }
+  d += ' Z';
+  return d;
+}
+
+const petalPaths = [];
+for(let i=0;i<PETAL_COUNT;i++){
+  const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('d', makePetalPath(i,PETAL_COUNT));
+  path.classList.add('petal');
+  const len = path.getTotalLength();
+  path.style.strokeDasharray = len;
+  path.style.strokeDashoffset = len;
+  path.style.transition = 'stroke-dashoffset 700ms linear, opacity 300ms';
+  petalsGroup.appendChild(path);
+  const fill = document.createElementNS('http://www.w3.org/2000/svg','path');
+  fill.setAttribute('d', path.getAttribute('d'));
+  fill.classList.add('petal-fill');
+  petalsGroup.insertBefore(fill,path);
+  petalPaths.push({path, len});
+}
+
+async function drawPetalsSequential(){
+  for(let i=0;i<petalPaths.length;i++){
+    const {path,len} = petalPaths[i];
+    const fill = path.previousSibling;
+    fill.style.opacity = 0.16;
+    requestAnimationFrame(()=>{
+      path.style.strokeDashoffset = 0;
+      path.style.opacity = 1;
+    });
+    await new Promise(r => setTimeout(r, 750));
+    fill.style.opacity = 0.06;
+  }
+}
+
+function generateCenterPoints(n){
+  const points = [];
+  const phi = Math.PI * (3 - Math.sqrt(5));
+  for(let k=0;k<n;k++){
+    const r = Math.sqrt(k + 0.5) * CENTER_SCALE;
+    const theta = k * phi;
+    const x = r * Math.cos(theta);
+    const y = r * Math.sin(theta);
+    points.push({x,y});
+  }
+  return points;
+}
+
+const centerPoints = generateCenterPoints(CENTER_DOTS);
+
+async function drawCenterPointsSequential(){
+  for(let i=0;i<centerPoints.length;i++){
+    const p = centerPoints[i];
+    const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    const size = 6 - Math.min(4, i/40);
+    c.setAttribute('cx', p.x.toFixed(2));
+    c.setAttribute('cy', p.y.toFixed(2));
+    c.setAttribute('r', (size*0.6).toFixed(2));
+    c.setAttribute('fill', '#8a5a2a');
+    c.classList.add('center-dot');
+    c.style.opacity = 0;
+    centerGroup.appendChild(c);
+    requestAnimationFrame(()=> c.style.opacity = 1);
+    await new Promise(r => setTimeout(r, 25));
+  }
+}
+
+async function playAnimation(){
+  petalsGroup.innerHTML = '';
+  centerGroup.innerHTML = '';
+  petalPaths.length = 0;
+  for(let i=0;i<PETAL_COUNT;i++){
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d', makePetalPath(i,PETAL_COUNT));
+    path.classList.add('petal');
+    const len = path.getTotalLength();
+    path.style.strokeDasharray = len;
+    path.style.strokeDashoffset = len;
+    path.style.transition = 'stroke-dashoffset 700ms linear, opacity 300ms';
+    petalsGroup.appendChild(path);
+    const fill = document.createElementNS('http://www.w3.org/2000/svg','path');
+    fill.setAttribute('d', path.getAttribute('d'));
+    fill.classList.add('petal-fill');
+    petalsGroup.insertBefore(fill,path);
+    petalPaths.push({path, len});
+  }
+  await drawPetalsSequential();
+  await new Promise(r => setTimeout(r, 200));
+  await drawCenterPointsSequential();
+}
+
+document.getElementById('playBtn').addEventListener('click', playAnimation);
+</script>
+</body>
+</html>
